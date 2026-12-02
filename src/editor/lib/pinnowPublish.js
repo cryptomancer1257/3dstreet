@@ -20,6 +20,7 @@ export async function publishToPinnow(raw, name = '3DStreet scene', partition = 
   const geo = document.getElementById('reference-layers')?.getAttribute('street-geo');
   if (!geo || !Number.isFinite(geo.latitude) || !Number.isFinite(geo.longitude) ||
       Math.abs(geo.latitude)>85 || Math.abs(geo.longitude)>180) throw Error('Set a geographic scene origin first.');
+  const sceneOrigin = {latitude:geo.latitude,longitude:geo.longitude};
   const nonce = crypto.randomUUID();
   target.hash = new URLSearchParams({nonce}).toString();
   // Must happen synchronously inside the user's click, before export awaits.
@@ -47,19 +48,20 @@ export async function publishToPinnow(raw, name = '3DStreet scene', partition = 
         if(result.uvTransformSkipped) throw Error('AR-ready texture conversion failed.');
         if(!result.blob) throw Error('GLB export failed.');
         if(partition){
-          const prepared=await partitionPinnowScene(result.blob,geo);
-          parts=[];
+          const prepared=await partitionPinnowScene(result.blob,sceneOrigin);
+          const complete=[];
           let bytes=0;
           for(const part of prepared){
             const lod=await makePinnowLod(part.blob);
             bytes+=part.blob.size;
-            parts.push({...part,lowBlob:lod});
+            complete.push({...part,lowBlob:lod});
           }
           // Limit aggregate multipart request, keeping original geometry.
-          for(const part of parts){
+          for(const part of complete){
             if(part.lowBlob && bytes+part.lowBlob.size<=24*1024*1024)bytes+=part.lowBlob.size;
             else part.lowBlob=null;
           }
+          parts=complete; // expose only the fully prepared batch to the popup
         }else{
           if(result.blob.size>8*1024*1024)throw Error('Scene exceeds 8 MiB. Select partitioned publishing or simplify the scene.');
           lowBlob=await makePinnowLod(result.blob);blob=result.blob;

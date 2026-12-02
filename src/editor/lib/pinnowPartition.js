@@ -16,7 +16,7 @@ export function groupSpatialBounds(bounds){
     if(![...b.min,...b.max].every(Number.isFinite))throw Error('Invalid mesh bounds.');
     if(b.min.some((v,i)=>v>b.max[i]))throw Error('Invalid mesh bounds.');
     if(Math.max(b.max[0]-b.min[0],b.max[2]-b.min[2])>400 ||
-      Math.max(Math.hypot(b.min[0],b.min[2]),Math.hypot(b.max[0],b.max[2]))>2000)
+      Math.hypot(Math.max(Math.abs(b.min[0]),Math.abs(b.max[0])),Math.max(Math.abs(b.min[2]),Math.abs(b.max[2])))>2000)
       throw Error('A mesh is too large to partition without clipping. Split it in the editor first.');
     const north=Math.floor((b.min[0]+b.max[0])/2/cellSize)*cellSize+cellSize/2;
     const east=Math.floor((b.min[2]+b.max[2])/2/cellSize)*cellSize+cellSize/2;
@@ -53,6 +53,7 @@ export async function partitionPinnowScene(blob,geo){
   for(const g of groups){
     const part=await io.readBinary(flattened), local=part.getRoot().listScenes()[0];
     const children=local.listChildren().filter(n=>n.getMesh()),keep=new Set(g.indices);
+    if(children.length!==nodes.length)throw Error('Mesh serialization changed the scene hierarchy.');
     children.forEach((n,i)=>{
       if(!keep.has(i)){local.removeChild(n);n.dispose();return;}
       const t=n.getTranslation();n.setTranslation([t[0]-g.north,t[1],t[2]-g.east]);
