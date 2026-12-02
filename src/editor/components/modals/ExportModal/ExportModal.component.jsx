@@ -336,13 +336,13 @@ function ExportModal() {
     handleGenerateGlbPreview
   ]);
 
-  const handlePinnowPublish = async () => {
+  const handlePinnowPublish = async (partition = false) => {
     if (pinnowBusy) return;
     if (!isPro) { startCheckout('export'); return; }
     setPinnowBusy(true);
     setPinnowMessage('Preparing scene… Confirm publication in the PINNOW window.');
     try {
-      const id = await publishToPinnow(PINNOW_PUBLISH_URL);
+      const id = await publishToPinnow(PINNOW_PUBLISH_URL, '3DStreet scene', partition);
       setPinnowMessage('Published to PINNOW: ' + id);
     } catch (error) {
       setPinnowMessage(error?.message || 'Publishing failed.');
@@ -702,9 +702,11 @@ function ExportModal() {
             {pinnowConfigured && formatKey === 'glb' && (
               <>
                 <Button variant="filled" className={styles.downloadButton}
-                  onClick={handlePinnowPublish} disabled={pinnowBusy}>
+                  onClick={() => handlePinnowPublish(false)} disabled={pinnowBusy}>
                   {pinnowBusy ? 'Publishing…' : 'Publish to PINNOW'}
                 </Button>
+                <Button variant="filled" className={styles.downloadButton} onClick={() => handlePinnowPublish(true)} disabled={pinnowBusy}>Publish city blocks to PINNOW</Button>
+                <p className={styles.proHint}>City blocks: static scene, 2–8 cells, 24 MiB total. Verify geographic alignment before publication.</p>
                 <p className={styles.proHint}>AR-ready user layers only · PINNOW admin confirmation required · 8 MiB max</p>
                 {pinnowMessage && <p role="status" className={styles.proHint}>{pinnowMessage}</p>}
               </>

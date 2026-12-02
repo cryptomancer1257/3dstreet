@@ -1,5 +1,6 @@
 import { generateGlbBlob } from './exportUtils';
 import { makePinnowLod } from './pinnowLod';
+import { partitionPinnowScene } from './pinnowPartition';
 
 export function pinnowPublishUrl(raw) {
   if (!raw) return null;
@@ -13,7 +14,7 @@ export function pinnowPublishUrl(raw) {
 }
 
 // The caller must enforce the existing 3DStreet export entitlement.
-export async function publishToPinnow(raw, name = '3DStreet scene') {
+export async function publishToPinnow(raw, name = '3DStreet scene', partition = false) {
   const target = pinnowPublishUrl(raw);
   if (!target) throw Error('PINNOW publishing is not configured.');
   const geo = document.getElementById('reference-layers')?.getAttribute('street-geo');
@@ -24,13 +25,13 @@ export async function publishToPinnow(raw, name = '3DStreet scene') {
   // Must happen synchronously inside the user's click, before export awaits.
   const popup = window.open(target.href, 'pinnow-publish-' + nonce, 'popup,width=660,height=820');
   if (!popup) throw Error('Allow the PINNOW publishing popup.');
-  let blob, lowBlob, ready = false, sent = false, timer, poll, listener;
+  let blob, lowBlob, parts, ready = false, sent = false, timer, poll, listener;
   try {
     return await new Promise((resolve,reject) => {
       const send = () => {
-        if (!ready || !blob || sent) return;
+        if (!ready || (!blob && !parts) || sent) return;
         sent = true;
-        popup.postMessage({type:'pinnow:scene', nonce, blob, lowBlob, name:String(name).slice(0,200)},target.origin);
+        popup.postMessage({type:'pinnow:scene', nonce, blob, lowBlob, parts, name:String(name).slice(0,200)},target.origin);
       };
       listener = (e) => {
         if(e.origin !== target.origin || e.source !== popup || e.data?.nonce !== nonce) return;
@@ -44,9 +45,26 @@ export async function publishToPinnow(raw, name = '3DStreet scene') {
       // AR-ready exports only user layers, not the basemap.
       void generateGlbBlob(true).then(async result=>{
         if(result.uvTransformSkipped) throw Error('AR-ready texture conversion failed.');
-        if(!result.blob || result.blob.size>8*1024*1024) throw Error('Scene exceeds 8 MiB. Export a smaller scene.');
-        lowBlob=await makePinnowLod(result.blob);
-        blob=result.blob;send();
+        if(!result.blob) throw Error('GLB export failed.');
+        if(partition){
+          const prepared=await partitionPinnowScene(result.blob,geo);
+          parts=[];
+          let bytes=0;
+          for(const part of prepared){
+            const lod=await makePinnowLod(part.blob);
+            bytes+=part.blob.size;
+            parts.push({...part,lowBlob:lod});
+          }
+          // Limit aggregate multipart request, keeping original geometry.
+          for(const part of parts){
+            if(part.lowBlob && bytes+part.lowBlob.size<=24*1024*1024)bytes+=part.lowBlob.size;
+            else part.lowBlob=null;
+          }
+        }else{
+          if(result.blob.size>8*1024*1024)throw Error('Scene exceeds 8 MiB. Select partitioned publishing or simplify the scene.');
+          lowBlob=await makePinnowLod(result.blob);blob=result.blob;
+        }
+        send();
       }).catch(reject);
     });
   } finally {
