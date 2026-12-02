@@ -14,3 +14,7 @@ dist/
 storybook-static
 .vitest-attachments
 __screenshots__
+
+# PINNOW isolated evaluation settings
+/config/.env.pinnow
+/pinnow-dist/
