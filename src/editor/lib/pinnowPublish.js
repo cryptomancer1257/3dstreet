@@ -1,4 +1,5 @@
 import { generateGlbBlob } from './exportUtils';
+import { makePinnowLod } from './pinnowLod';
 
 export function pinnowPublishUrl(raw) {
   if (!raw) return null;
@@ -23,13 +24,13 @@ export async function publishToPinnow(raw, name = '3DStreet scene') {
   // Must happen synchronously inside the user's click, before export awaits.
   const popup = window.open(target.href, 'pinnow-publish-' + nonce, 'popup,width=660,height=820');
   if (!popup) throw Error('Allow the PINNOW publishing popup.');
-  let blob, ready = false, sent = false, timer, poll, listener;
+  let blob, lowBlob, ready = false, sent = false, timer, poll, listener;
   try {
     return await new Promise((resolve,reject) => {
       const send = () => {
         if (!ready || !blob || sent) return;
         sent = true;
-        popup.postMessage({type:'pinnow:scene', nonce, blob, name:String(name).slice(0,200)},target.origin);
+        popup.postMessage({type:'pinnow:scene', nonce, blob, lowBlob, name:String(name).slice(0,200)},target.origin);
       };
       listener = (e) => {
         if(e.origin !== target.origin || e.source !== popup || e.data?.nonce !== nonce) return;
@@ -41,9 +42,10 @@ export async function publishToPinnow(raw, name = '3DStreet scene') {
       timer=setTimeout(()=>reject(Error('Publishing session expired. Check PINNOW before retrying.')), 10*60*1000);
       poll=setInterval(()=>{if(popup.closed)reject(Error('Publishing window closed. Check PINNOW before retrying.'));},1000);
       // AR-ready exports only user layers, not the basemap.
-      void generateGlbBlob(true).then(result=>{
+      void generateGlbBlob(true).then(async result=>{
         if(result.uvTransformSkipped) throw Error('AR-ready texture conversion failed.');
         if(!result.blob || result.blob.size>8*1024*1024) throw Error('Scene exceeds 8 MiB. Export a smaller scene.');
+        lowBlob=await makePinnowLod(result.blob);
         blob=result.blob;send();
       }).catch(reject);
     });
