@@ -16,6 +16,9 @@ import {
 import { buildStreetPlanModel } from '@/editor/lib/plan/planModel';
 import { getSceneJsonString } from '@/editor/lib/SceneUtils';
 import PlanPreviewSvg from './PlanPreviewSvg';
+import { pinnowPublishUrl, publishToPinnow } from '@/editor/lib/pinnowPublish';
+const PINNOW_PUBLISH_URL = process.env.PINNOW_PUBLISH_URL;
+const pinnowConfigured = Boolean(pinnowPublishUrl(PINNOW_PUBLISH_URL));
 
 // Format registry for the pill selector. Plain-language labels lead (a city
 // planner doesn't know "GLB"); the file extension is demoted to the
@@ -159,6 +162,8 @@ function ExportModal() {
 
   const [formatKey, setFormatKey] = useState('glb');
   const [arReady, setArReady] = useState(false);
+  const [pinnowBusy, setPinnowBusy] = useState(false);
+  const [pinnowMessage, setPinnowMessage] = useState('');
   const [unitsFeet, setUnitsFeet] = useState(false);
   const [planLayerToggles, setPlanLayerToggles] = useState(() =>
     Object.fromEntries(PLAN_LAYER_GROUPS.map((g) => [g.key, g.defaultOn]))
@@ -330,6 +335,19 @@ function ExportModal() {
     glbPreviewCurrent.status,
     handleGenerateGlbPreview
   ]);
+
+  const handlePinnowPublish = async () => {
+    if (pinnowBusy) return;
+    if (!isPro) { startCheckout('export'); return; }
+    setPinnowBusy(true);
+    setPinnowMessage('Preparing scene… Confirm publication in the PINNOW window.');
+    try {
+      const id = await publishToPinnow(PINNOW_PUBLISH_URL);
+      setPinnowMessage('Published to PINNOW: ' + id);
+    } catch (error) {
+      setPinnowMessage(error?.message || 'Publishing failed.');
+    } finally { setPinnowBusy(false); }
+  };
 
   const handleDownload = () => {
     posthog.capture('export_modal_export_clicked', {
@@ -673,7 +691,7 @@ function ExportModal() {
               onClick={handleDownload}
               variant="filled"
               className={styles.downloadButton}
-              disabled={planIsEmpty}
+              disabled={planIsEmpty || pinnowBusy}
             >
               <FormattedMessage
                 id="exportModal.downloadExt"
@@ -681,6 +699,16 @@ function ExportModal() {
                 values={{ ext: format.ext }}
               />
             </Button>
+            {pinnowConfigured && formatKey === 'glb' && (
+              <>
+                <Button variant="filled" className={styles.downloadButton}
+                  onClick={handlePinnowPublish} disabled={pinnowBusy}>
+                  {pinnowBusy ? 'Publishing…' : 'Publish to PINNOW'}
+                </Button>
+                <p className={styles.proHint}>AR-ready user layers only · PINNOW admin confirmation required · 8 MiB max</p>
+                {pinnowMessage && <p role="status" className={styles.proHint}>{pinnowMessage}</p>}
+              </>
+            )}
             {format.pro && !isPro && (
               <p className={styles.proHint}>
                 <FormattedMessage
