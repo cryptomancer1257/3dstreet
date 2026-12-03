@@ -42,6 +42,10 @@ import {
 import { captureNavDiscovery } from '@/editor/lib/navAnalytics.js';
 import { beginPlacement } from '@/editor/lib/groups/groupPlacement.js';
 
+// PINNOW embed: the host owns the project, so the editor's own cloud scene,
+// share and AI-assistant (token-billed) actions are not offered.
+const PINNOW_EMBED = process.env.PINNOW_EMBED === 'true';
+
 // Menu twin of the compass body: "Plan View" when the camera is not
 // top-down, "Point North" once it is, disabled when both top-down and
 // north-up (a click would be a no-op) — the same pose tests as the compass
@@ -435,61 +439,71 @@ const AppMenu = ({ currentUser }) => {
             sideOffset={5}
             alignOffset={-3}
           >
-            <Menubar.Item className="MenubarItem" onClick={newHandler}>
-              <FormattedMessage id="appMenu.file.new" defaultMessage="New..." />
-            </Menubar.Item>
-            <Menubar.Item
-              className="MenubarItem"
-              onClick={() => setModal('scenes')}
-            >
-              <FormattedMessage
-                id="appMenu.file.open"
-                defaultMessage="Open..."
-              />
-            </Menubar.Item>
-            <Menubar.Separator className="MenubarSeparator" />
-            <Menubar.Item
-              className="MenubarItem"
-              disabled={!STREET.utils.getCurrentSceneId()}
-              onClick={() => {
-                if (!currentUser) {
-                  useStore.getState().openSignInToSave();
-                  return;
-                }
-                if (currentUser?.uid !== STREET.utils.getAuthorId()) {
-                  return;
-                }
-                saveScene(false);
-              }}
-            >
-              <FormattedMessage id="appMenu.file.save" defaultMessage="Save" />
-            </Menubar.Item>
-            <Menubar.Item
-              className="MenubarItem"
-              onClick={() => {
-                if (!currentUser) {
-                  useStore.getState().openSignInToSave();
-                  return;
-                }
-                saveScene(true, true);
-              }}
-            >
-              <FormattedMessage
-                id="appMenu.file.saveAs"
-                defaultMessage="Save As..."
-              />
-            </Menubar.Item>
-            <Menubar.Separator className="MenubarSeparator" />
-            <Menubar.Item
-              className="MenubarItem"
-              onClick={() => setModal('share')}
-            >
-              <FormattedMessage
-                id="appMenu.file.share"
-                defaultMessage="Share..."
-              />
-            </Menubar.Item>
-            <Menubar.Separator className="MenubarSeparator" />
+            {!PINNOW_EMBED && (
+              <>
+                <Menubar.Item className="MenubarItem" onClick={newHandler}>
+                  <FormattedMessage
+                    id="appMenu.file.new"
+                    defaultMessage="New..."
+                  />
+                </Menubar.Item>
+                <Menubar.Item
+                  className="MenubarItem"
+                  onClick={() => setModal('scenes')}
+                >
+                  <FormattedMessage
+                    id="appMenu.file.open"
+                    defaultMessage="Open..."
+                  />
+                </Menubar.Item>
+                <Menubar.Separator className="MenubarSeparator" />
+                <Menubar.Item
+                  className="MenubarItem"
+                  disabled={!STREET.utils.getCurrentSceneId()}
+                  onClick={() => {
+                    if (!currentUser) {
+                      useStore.getState().openSignInToSave();
+                      return;
+                    }
+                    if (currentUser?.uid !== STREET.utils.getAuthorId()) {
+                      return;
+                    }
+                    saveScene(false);
+                  }}
+                >
+                  <FormattedMessage
+                    id="appMenu.file.save"
+                    defaultMessage="Save"
+                  />
+                </Menubar.Item>
+                <Menubar.Item
+                  className="MenubarItem"
+                  onClick={() => {
+                    if (!currentUser) {
+                      useStore.getState().openSignInToSave();
+                      return;
+                    }
+                    saveScene(true, true);
+                  }}
+                >
+                  <FormattedMessage
+                    id="appMenu.file.saveAs"
+                    defaultMessage="Save As..."
+                  />
+                </Menubar.Item>
+                <Menubar.Separator className="MenubarSeparator" />
+                <Menubar.Item
+                  className="MenubarItem"
+                  onClick={() => setModal('share')}
+                >
+                  <FormattedMessage
+                    id="appMenu.file.share"
+                    defaultMessage="Share..."
+                  />
+                </Menubar.Item>
+                <Menubar.Separator className="MenubarSeparator" />
+              </>
+            )}
             <Menubar.Item
               className="MenubarItem"
               onClick={() => importAssetFromPicker()}
@@ -857,13 +871,17 @@ const AppMenu = ({ currentUser }) => {
                 defaultMessage="Mouse and Touch Controls"
               />
             </Menubar.Item>
-            <Menubar.Separator className="MenubarSeparator" />
-            <Menubar.Item className="MenubarItem" onClick={showAIChatPanel}>
-              <FormattedMessage
-                id="appMenu.help.aiSceneAssistant"
-                defaultMessage="AI Scene Assistant"
-              />
-            </Menubar.Item>
+            {!PINNOW_EMBED && (
+              <>
+                <Menubar.Separator className="MenubarSeparator" />
+                <Menubar.Item className="MenubarItem" onClick={showAIChatPanel}>
+                  <FormattedMessage
+                    id="appMenu.help.aiSceneAssistant"
+                    defaultMessage="AI Scene Assistant"
+                  />
+                </Menubar.Item>
+              </>
+            )}
           </Menubar.Content>
         </Menubar.Portal>
       </Menubar.Menu>

@@ -14,6 +14,9 @@ import AIChatPanel from './AIChatPanel';
 import styles from './RightPanel.module.scss';
 import { formatDate } from '@shared/utils/format';
 
+// PINNOW embed: no sign-in, plan badge or scene sharing; the host owns identity.
+const PINNOW_EMBED = process.env.PINNOW_EMBED === 'true';
+
 const TooltipWrapper = ({ children, content, side = 'bottom' }) => (
   <Tooltip.Root delayDuration={0}>
     <Tooltip.Trigger asChild>{children}</Tooltip.Trigger>
@@ -103,7 +106,7 @@ export default function RightPanel({ entity }) {
           identity governs what they can do, so it shouldn't vanish with
           the editing chrome. (The full panel below stays mounted but
           display:none so tab/chat state survives the toggle.) */}
-      {!panelsVisible && (
+      {!PINNOW_EMBED && !panelsVisible && (
         <div className={`clickable ${styles.collapsedAuthDock}`}>
           <ProfileButton
             currentUser={authUser}
@@ -126,45 +129,49 @@ export default function RightPanel({ entity }) {
       >
         <div className={styles.header}>
           <div className={styles.headerRow}>
-            <TooltipWrapper
-              content={
-                <FormattedMessage
-                  id="rightPanel.shareScene"
-                  defaultMessage="Share scene"
+            {!PINNOW_EMBED && (
+              <>
+                <TooltipWrapper
+                  content={
+                    <FormattedMessage
+                      id="rightPanel.shareScene"
+                      defaultMessage="Share scene"
+                    />
+                  }
+                >
+                  <Button
+                    leadingIcon={<AwesomeIcon icon={faLockOpen} size={18} />}
+                    onClick={handleShare}
+                    variant="toolbtn"
+                  >
+                    <div>
+                      <FormattedMessage {...commonMessages.share} />
+                    </div>
+                  </Button>
+                </TooltipWrapper>
+                <div className={styles.headerSpacer} />
+                <TooltipWrapper content={planTooltip}>
+                  <div
+                    className={styles.planBadge}
+                    onClick={() => setModal(authUser ? 'profile' : 'signin')}
+                  >
+                    {planLabel}
+                  </div>
+                </TooltipWrapper>
+                <ProfileButton
+                  currentUser={authUser}
+                  isLoading={isLoading}
+                  onClick={() => {
+                    if (isLoading) return;
+                    posthog.capture('profile_button_clicked', {
+                      is_logged_in: !!authUser
+                    });
+                    setModal(authUser ? 'profile' : 'signin');
+                  }}
+                  tooltipSide="bottom"
                 />
-              }
-            >
-              <Button
-                leadingIcon={<AwesomeIcon icon={faLockOpen} size={18} />}
-                onClick={handleShare}
-                variant="toolbtn"
-              >
-                <div>
-                  <FormattedMessage {...commonMessages.share} />
-                </div>
-              </Button>
-            </TooltipWrapper>
-            <div className={styles.headerSpacer} />
-            <TooltipWrapper content={planTooltip}>
-              <div
-                className={styles.planBadge}
-                onClick={() => setModal(authUser ? 'profile' : 'signin')}
-              >
-                {planLabel}
-              </div>
-            </TooltipWrapper>
-            <ProfileButton
-              currentUser={authUser}
-              isLoading={isLoading}
-              onClick={() => {
-                if (isLoading) return;
-                posthog.capture('profile_button_clicked', {
-                  is_logged_in: !!authUser
-                });
-                setModal(authUser ? 'profile' : 'signin');
-              }}
-              tooltipSide="bottom"
-            />
+              </>
+            )}
           </div>
         </div>
         <div className={styles.tabsRow}>

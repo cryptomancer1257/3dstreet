@@ -14,6 +14,7 @@ import { Shortcuts } from './lib/shortcuts';
 import { Viewport } from './lib/viewport';
 import './style/index.scss';
 import { initPostHog } from '@shared/analytics/posthog';
+import { isPinnowEmbed, startPinnowEmbed } from './lib/pinnowEmbed';
 import { TRANSFORM_REFUSED, notifyRefusal } from './lib/transformGuard.js';
 import { resolveCommand } from './lib/resolveCommand.js';
 import { LocaleProvider } from './i18n/LocaleProvider';
@@ -385,6 +386,16 @@ const inspector = (AFRAME.INSPECTOR = new Inspector(
   window.AFRAME_INSPECTOR_CONFIG
 ));
 initPostHog();
+if (isPinnowEmbed()) {
+  // This bundle loads from <head>: wait until <body> and <a-scene> are parsed.
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', startPinnowEmbed, {
+      once: true
+    });
+  } else {
+    startPinnowEmbed();
+  }
+}
 // Tag every event with the active UI locale so the #656 experiment can compare
 // activation/retention/conversion across en / es / pt-BR cohorts in PostHog.
 posthog.register({ locale: useStore.getState().locale });

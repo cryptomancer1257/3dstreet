@@ -48,6 +48,9 @@ import { Tabs } from '../elements';
 import useStore from '@/store';
 import { AuthContext } from '@/editor/contexts';
 import { commonMessages } from '@/editor/i18n/commonMessages';
+
+// PINNOW embed: scene saving and the app switcher belong to the host.
+const PINNOW_EMBED = process.env.PINNOW_EMBED === 'true';
 const HIDDEN_CLASSES = ['teleportRay', 'hitEntity', 'hideFromSceneGraph'];
 const HIDDEN_IDS = ['dropPlane', 'previewEntity'];
 
@@ -959,14 +962,14 @@ class SceneGraph extends React.Component {
           <div id="left-panel-header">
             <div className="left-panel-header-row">
               {isCollapsed && <PanelLoadSheen />}
-              <AppSwitcher />
+              {!PINNOW_EMBED && <AppSwitcher />}
               {!isCollapsed && <AppMenu currentUser={currentUser} />}
               {isCollapsed && (
                 <>
                   <div className="scene-title clickable truncate">
                     <SceneEditTitle />
                   </div>
-                  <Save currentUser={currentUser} />
+                  {!PINNOW_EMBED && <Save currentUser={currentUser} />}
                 </>
               )}
             </div>
@@ -977,7 +980,7 @@ class SceneGraph extends React.Component {
                 <div className="scene-title clickable truncate">
                   <SceneEditTitle />
                 </div>
-                <Save currentUser={currentUser} />
+                {!PINNOW_EMBED && <Save currentUser={currentUser} />}
               </div>
             )}
           </div>

@@ -83,7 +83,9 @@ module.exports = {
       resource.request = resource.request.replace(/^node:/, '');
     }),
     new Dotenv({
-      path: `./config/.env.${DEPLOY_ENV}`
+      path: `./config/.env.${DEPLOY_ENV}`,
+      // PINNOW: lets pinnow/build.mjs pass PINNOW_PARENT_ORIGINS / PINNOW_ENGINE_REF.
+      systemvars: DEPLOY_ENV === 'pinnow'
     }),
     new rspack.DefinePlugin({
       VERSION: JSON.stringify(buildVersion())
@@ -177,7 +179,12 @@ module.exports = {
     extensions: ['.js', '.jsx', '.json'],
     alias: {
       '@': path.resolve(__dirname, 'src'),
-      '@shared': path.resolve(__dirname, 'src/shared')
+      '@shared': path.resolve(__dirname, 'src/shared'),
+      // PINNOW: the default entry injects https://js.stripe.com on import; the
+      // `pure` entry loads it only when loadStripe() is called (billing UI, unused).
+      ...(DEPLOY_ENV === 'pinnow'
+        ? { '@stripe/stripe-js$': '@stripe/stripe-js/pure' }
+        : {})
     },
     // draco3dgltf's Node entry points (draco_*_nodejs.js) require('fs') /
     // require('path') only on the Node branch; the browser branch never hits

@@ -1,0 +1,6 @@
+node_modules
+dist
+pinnow-dist
+.git
+config/.env.*
+!config/.env.template

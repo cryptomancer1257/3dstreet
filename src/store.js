@@ -15,6 +15,8 @@ import {
 } from './editor/lib/shapeToolPrefs.js';
 
 const firstModal = () => {
+  // PINNOW embed: the host decides what to open; never show the intro/new-scene modal.
+  if (process.env.PINNOW_EMBED === 'true') return null;
   const hash = window.location.hash;
   // A path-form scene URL (/scenes/UUID, #1970) is a deep link like the old
   // hash form: the scene is loading, so no intro modal.
