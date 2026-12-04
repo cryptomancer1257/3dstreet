@@ -119,6 +119,8 @@ function readGeo() {
   };
 }
 
+const NEW_SCENE_TIMEOUT_MS = 5000;
+
 export function startPinnowEmbed() {
   const origin = parentOrigin();
   if (!origin) {
@@ -128,6 +130,8 @@ export function startPinnowEmbed() {
     return;
   }
   let initialised = false;
+  // A host may repeat `init` while the first one is still loading (it cannot see inside); that must not load twice.
+  let loading = null;
   let readOnly = false;
   let changeTimer = null;
 
@@ -177,15 +181,18 @@ export function startPinnowEmbed() {
         return resolve();
       }
       // Same starting point as the editor's "Create a basic street" template.
-      AFRAME.scenes[0].addEventListener(
-        'newScene',
-        () => {
-          applyGeo(init.geo);
-          createManagedStreetFromStreetObject('0 0 0', stroad60ftROW);
-          resolve();
-        },
-        { once: true }
-      );
+      // If the editor's own startup swallows `newScene`, build the street anyway instead of never becoming ready.
+      let built = false;
+      const build = () => {
+        if (built) return;
+        built = true;
+        clearTimeout(fallback);
+        applyGeo(init.geo);
+        createManagedStreetFromStreetObject('0 0 0', stroad60ftROW);
+        resolve();
+      };
+      const fallback = setTimeout(build, NEW_SCENE_TIMEOUT_MS);
+      AFRAME.scenes[0].addEventListener('newScene', build, { once: true });
       STREET.utils.newScene();
       delete AFRAME.scenes[0].pendingSceneLoadCamera;
       STREET.utils.emitNewScene({ skipFlyIn: true });
@@ -234,11 +241,14 @@ export function startPinnowEmbed() {
     if (!message) return;
     if (message.type === 'init') {
       if (initialised) return; // one project per page instance
+      if (loading) return;
       readOnly = message.readOnly;
       document.body.classList.toggle('pinnow-readonly', readOnly);
       try {
-        await load(message);
+        loading = load(message);
+        await loading;
       } catch (e) {
+        loading = null;
         return fail('load_failed', e instanceof Error ? e.message : String(e));
       }
       // Read-only role: switch to the upstream viewer (no panels, no edit tools).
