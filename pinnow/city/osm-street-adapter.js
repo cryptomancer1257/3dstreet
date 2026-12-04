@@ -19,6 +19,7 @@ const STREET_Y = 0.05;
 const PATH_LINE_COLOR = '#9da7b4';
 const PATH_LINE_WIDTH = 0.1;
 const MIN_LENGTH_M = 8;
+export const MAX_CONTROL_POINTS = 64;
 
 /** Entity ids must be CSS-selector safe: managed-street.path is `#id`. */
 export const pathIdForWay = (wayId) => `osm-path-${String(wayId).replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -40,12 +41,14 @@ export function streetEntitiesForWay(way, origin, opts = {}) {
   if (!Number.isFinite(origin?.lat) || !Number.isFinite(origin?.lon)) return { ok: false, reason: 'no-origin' };
 
   const line = way.nodes.map((n) => latLonToLocal(origin, n));
-  const stretch = stretchForWindow([line], null, {
-    windowM: Infinity,
-    maxDeviationM,
-    minLengthM
-  });
+  // The registry's corridor holds at most MAX_CONTROL_POINTS points: loosen the simplification instead of cutting the way short.
+  let stretch = null;
+  for (let tol = maxDeviationM, i = 0; i < 5; i++, tol *= 2) {
+    stretch = stretchForWindow([line], null, { windowM: Infinity, maxDeviationM: tol, minLengthM });
+    if (!stretch || stretch.points.length <= MAX_CONTROL_POINTS) break;
+  }
   if (!stretch) return { ok: false, reason: 'too-short' };
+  if (stretch.points.length > MAX_CONTROL_POINTS) return { ok: false, reason: 'too-many-control-points' };
 
   const { segments, facts } = crossSectionFromTags(way.tags, {});
   if (!segments || segments.length === 0) return { ok: false, reason: 'no-cross-section' };
