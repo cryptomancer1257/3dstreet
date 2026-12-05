@@ -2,8 +2,10 @@
 #
 #   git submodule update --init assets
 #   docker build -f pinnow/city/Dockerfile -t pinnow-street-worker .
-#   docker run -e STREET_WORKER_KEY -p 127.0.0.1:8080:8080 --cpus 2 --memory 3g --pids-limit 256 --shm-size=512m pinnow-street-worker
+#   docker run -d --init -e STREET_WORKER_KEY -p 127.0.0.1:8080:8080 --restart unless-stopped --cpus 2 --memory 3g --pids-limit 256 --shm-size=512m pinnow-street-worker
 #
+# --restart unless-stopped matters: a worker that exits (uncaught exception, OOM kill) must come back by itself. --init
+# reaps the Chromium processes that outlive a crashed page; without it they pile up as zombies under the Node process.
 # The editor is built for the one parent origin the harness uses (a page this process serves itself on loopback);
 # nothing else may frame it. Chromium software-renders (SwiftShader), so no GPU is needed.
 FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS build

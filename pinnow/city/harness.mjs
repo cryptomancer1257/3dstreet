@@ -17,6 +17,11 @@ export function assertWorkerRuntime() {
   accessSync(chromium.executablePath(), constants.X_OK);
 }
 
+// What Playwright says when Chromium dies under a call. The worker names it, so a dead browser is never reported as a slow one.
+const GONE = /has been closed|Target (page|closed|crashed)|Execution context was destroyed|browser has disconnected|page crashed|Connection closed/i;
+export const isBrowserGone = (e) => GONE.test(String(e?.message ?? e));
+const browserClosed = (cause) => Object.assign(new Error(`the browser closed during the conversion: ${String(cause?.message ?? cause).split('\n')[0].slice(0, 160)}`), { code: 'browser_closed' });
+
 export function serveDist(port) {
   const server = http.createServer((req, res) => {
     let p = path.join(dist, decodeURIComponent(new URL(req.url, 'http://x').pathname));
@@ -26,7 +31,7 @@ export function serveDist(port) {
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(p)] || 'application/octet-stream' });
     createReadStream(p).pipe(res);
   });
-  return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
+  return new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', () => resolve(server)); });
 }
 
 const HOST_PAGE = (engine) => `<!doctype html><meta charset=utf-8><iframe id=f src="${engine}" style="width:1280px;height:800px;border:0" allow="fullscreen"></iframe>
@@ -41,10 +46,12 @@ window.send=(m)=>f.contentWindow.postMessage({channel:CH,v:V,...m},'${engine}');
 </script>`;
 
 /** Opens the editor inside a host page whose origin is on the build's PINNOW_PARENT_ORIGINS. */
-export async function openEditor({ enginePort = 3344, hostPort = 3399, headless = true, signal } = {}) {
+// enginePort 0 asks the OS for a free port, so a leftover server or a second worker never blocks the next conversion. The host
+// origin is intercepted inside the browser and never listens, so it can stay fixed.
+export async function openEditor({ enginePort = 0, hostPort = 3399, headless = true, signal } = {}) {
   signal?.throwIfAborted();
-  const engine = `http://127.0.0.1:${enginePort}`;
   const server = await serveDist(enginePort);
+  const engine = `http://127.0.0.1:${server.address().port}`;
   const browser = await chromium.launch({ headless, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] }).catch((error) => {
     server.close();
     throw error;
@@ -60,6 +67,17 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
     await close();
     signal.throwIfAborted();
   }
+  // Rejects the moment Chromium disappears, so a call waits for the browser's death instead of its own long timeout.
+  let markGone;
+  const gone = new Promise((_, reject) => { markGone = reject; });
+  gone.catch(() => {});
+  browser.on('disconnected', () => markGone(browserClosed('the browser disconnected')));
+  const guard = async (op) => {
+    try { return await Promise.race([op, gone]); } catch (e) {
+      if (e?.code) throw e;
+      throw isBrowserGone(e) ? browserClosed(e) : e;
+    }
+  };
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   // Keep upstream URLs in the native editor, but resolve assets from the pinned checkout.
   await ctx.route((url) => url.origin !== engine, async (route) => {
@@ -78,6 +96,7 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
   // GPU process busy, so every unit of work gets a NEW page and the old one is closed (assets stay cached by the browser).
   const openPage = async () => {
     const page = await ctx.newPage();
+    page.on('crash', () => markGone(browserClosed('the page crashed')));
     page.on('pageerror', (e) => problems.push(`[pageerror] ${String(e).slice(0, 300)}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[console.error] ${m.text().slice(0, 300)}`); });
     await page.route(`http://127.0.0.1:${hostPort}/**`, (r) => r.fulfill({ contentType: 'text/html', body: HOST_PAGE(engine) }));
@@ -100,27 +119,27 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
       await old.close({ runBeforeUnload: false }).catch(() => {});
     },
     async init(scene, extra = {}) {
-      const [loaded] = await Promise.all([
+      const [loaded] = await guard(Promise.all([
         api.page.evaluate(() => window.wait((m) => m.type === 'loaded')),
         api.page.evaluate((m) => window.send(m), { type: 'init', scene, readOnly: false, projectId: 'harness', geo: null, ...extra })
-      ]);
+      ]));
       return loaded;
     },
     async source() {
       const id = 'src' + Math.random();
-      const [r] = await Promise.all([
+      const [r] = await guard(Promise.all([
         api.page.evaluate((id) => window.wait((m) => m.type === 'source' && m.requestId === id), id),
         api.page.evaluate((id) => window.send({ type: 'request-source', requestId: id }), id)
-      ]);
+      ]));
       return r;
     },
-    async exportGlb(profile) {
+    async exportGlb(profile, timeoutMs = 240000) {
       const id = 'glb' + Math.random();
-      const [m] = await Promise.all([
-        api.page.evaluate((id) => window.wait((m) => (m.type === 'glb' || m.type === 'error') && m.requestId === id, 240000), id),
+      const [m] = await guard(Promise.all([
+        api.page.evaluate(([id, ms]) => window.wait((m) => (m.type === 'glb' || m.type === 'error') && m.requestId === id, ms), [id, timeoutMs]),
         api.page.evaluate(({ id, profile }) => window.send({ type: 'export-glb', requestId: id, profile }), { id, profile })
-      ]);
-      if (m.type === 'error') throw new Error(`export failed: ${m.code} ${m.message}`);
+      ]));
+      if (m.type === 'error') throw Object.assign(new Error(`export failed: ${m.code} ${m.message}`), { code: 'export_failed' });
       return m;
     },
     close

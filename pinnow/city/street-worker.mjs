@@ -33,7 +33,7 @@ export function skipReason(tags) {
 }
 
 // Failures a fresh browser may not repeat. Anything else is a verdict on the street itself.
-const TRANSIENT = new Set(['timeout', 'error']);
+const TRANSIENT = new Set(['timeout', 'error', 'browser_closed']);
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 async function withTimeout(promise, ms, what) {
   let timer;
@@ -87,23 +87,42 @@ export async function runStreets({ osm, origin, wayIds = null, limits = {}, log 
   let sinceOpen = 0;
   let browserStarts = 0;
   const close = async () => { if (ed) { try { await ed.close(); } catch { /* already gone */ } ed = null; } };
-  const ensure = async () => {
+  const ensure = async (attempt) => {
     if (ed && sinceOpen >= lim.recycleEvery) await close();
-    if (!ed) { ed = await open({ signal }); sinceOpen = 0; browserStarts++; } else await ed.fresh();
+    if (!ed) {
+      const opened = await open({ signal });
+      // The attempt may have timed out while the browser started: a late browser belongs to nobody, so it is closed here.
+      if (attempt.aborted) { await opened.close().catch(() => {}); attempt.throwIfAborted(); }
+      ed = opened; sinceOpen = 0; browserStarts++;
+    } else await ed.fresh();
+    return ed;
   };
 
   const convertWay = async (way, adapt, started) => {
-    const result = await withTimeout((async () => {
-      await ensure();
-      signal?.throwIfAborted();
-      sinceOpen++;
-      const doc = sceneDocument(adapt.entities, adapt.street.name);
-      await ed.init(doc);
-      await ed.page.waitForTimeout(1500); // generated children (segments, clones) settle after `loaded`
-      const src = await ed.source();
-      const g = await ed.exportGlb('premium');
-      return { src, g };
-    })(), Math.min(lim.perWayTimeoutMs, Math.max(1, lim.maxRunMs - (Date.now() - t0))), `way ${way.id}`);
+    // `editor` and `attempt` belong to ONE attempt: when it times out it stops instead of driving the next way's editor.
+    const attemptCtl = new AbortController();
+    const attempt = attemptCtl.signal;
+    const onRunAbort = () => attemptCtl.abort(signal.reason);
+    signal?.addEventListener('abort', onRunAbort, { once: true });
+    let result;
+    try {
+      result = await withTimeout((async () => {
+        const editor = await ensure(attempt);
+        attempt.throwIfAborted();
+        sinceOpen++;
+        const doc = sceneDocument(adapt.entities, adapt.street.name);
+        await editor.init(doc);
+        attempt.throwIfAborted();
+        await editor.page.waitForTimeout(1500); // generated children (segments, clones) settle after `loaded`
+        const src = await editor.source();
+        attempt.throwIfAborted();
+        const g = await editor.exportGlb('premium', Math.max(5000, lim.perWayTimeoutMs));
+        return { src, g };
+      })(), Math.min(lim.perWayTimeoutMs, Math.max(1, lim.maxRunMs - (Date.now() - t0))), `way ${way.id}`);
+    } finally {
+      attemptCtl.abort(); // stops work that outlived its timeout
+      signal?.removeEventListener('abort', onRunAbort);
+    }
     const rawGlb = Buffer.from(result.g.glbBase64, 'base64');
     const glb = (await optimizeGlb(rawGlb)).glb;
     if (glb.length > lim.maxGlbBytes) throw Object.assign(new Error(`glb ${glb.length} bytes over limit`), { code: 'glb_too_large' });
