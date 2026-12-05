@@ -55,35 +55,89 @@ const filterRiggedEntities = (scene, visible) => {
   });
 };
 
+// PINNOW's unified viewer can render a posed mesh without 3DStreet's rig,
+// animation mixer or traffic system. Keep UVs and materials from the native model.
+function freezeVisibleSkins(scene) {
+  const skins = [];
+  scene.updateMatrixWorld(true);
+  scene.traverseVisible((mesh) => {
+    if (mesh.isSkinnedMesh && mesh.parent) skins.push(mesh);
+  });
+  const restore = [];
+  try {
+    for (const skin of skins) {
+      const geometry = skin.geometry.clone();
+      const position = geometry.getAttribute('position');
+      const vertex = new THREE.Vector3();
+      for (let i = 0; i < position.count; i++) {
+        skin.getVertexPosition(i, vertex);
+        position.setXYZ(i, vertex.x, vertex.y, vertex.z);
+      }
+      geometry.deleteAttribute('skinIndex');
+      geometry.deleteAttribute('skinWeight');
+      geometry.deleteAttribute('tangent');
+      geometry.morphAttributes = {};
+      geometry.computeVertexNormals();
+      const parent = skin.parent;
+      const posed = new THREE.Mesh();
+      posed.copy(skin, false);
+      posed.geometry = geometry;
+      posed.morphTargetInfluences = undefined;
+      posed.morphTargetDictionary = undefined;
+      posed.userData = { ...posed.userData, pinnowPose: 'static' };
+      const children = [...skin.children];
+      for (const child of children) posed.add(child);
+      parent.add(posed);
+      parent.remove(skin);
+      restore.push(() => {
+        parent.add(skin);
+        for (const child of children) skin.add(child);
+        parent.remove(posed);
+        geometry.dispose();
+      });
+    }
+  } catch (err) {
+    restore.reverse().forEach((fn) => fn());
+    throw err;
+  }
+  return () => restore.reverse().forEach((fn) => fn());
+}
+
 // Generate the current scene as a GLB Blob. Shared by the download path
 // (exportSceneToGLTF) and the Export modal's on-demand preview. No store or
 // notification side effects — callers own the UX. Returns
 // { blob, uvTransformSkipped } so callers can surface the AR-Ready
 // post-processing fallback their own way.
-export const generateGlbBlob = async (arReady) => {
+export const generateGlbBlob = async (arReady, { premium = false } = {}) => {
   let scene = AFRAME.scenes[0].object3D;
-  if (arReady) {
+  if (arReady || premium) {
     // only export user layers, not geospatial
     scene = document.querySelector('#street-container').object3D;
+  }
+  if (arReady) {
     // remove rigged vehicles and people from the scene
     filterRiggedEntities(scene, false);
   }
   filterHelpers(scene, false);
   // Expand BatchedMeshes into exportable meshes — restored in the finally
   // below (before post-processing, matching the pre-refactor ordering).
-  const restoreExportScene = expandBatchedMeshesForExport(scene);
-
   let buffer;
+  let restoreExportScene;
+  let restoreSkins;
   try {
+    restoreExportScene = expandBatchedMeshesForExport(scene);
+    if (premium) restoreSkins = freezeVisibleSkins(scene);
     buffer = await new Promise((resolve, reject) => {
       AFRAME.INSPECTOR.exporters.gltf.parse(scene, resolve, reject, {
-        binary: true
+        binary: true,
+        ...(premium ? { onlyVisible: true } : {})
       });
     });
   } finally {
-    restoreExportScene();
+    restoreSkins?.();
+    restoreExportScene?.();
     filterHelpers(scene, true);
-    filterRiggedEntities(scene, true);
+    if (!premium) filterRiggedEntities(scene, true);
   }
 
   // Lazy-load the GLB post-processing helpers. They pull in the heavy

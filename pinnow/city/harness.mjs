@@ -44,7 +44,10 @@ window.send=(m)=>f.contentWindow.postMessage({channel:CH,v:V,...m},'${engine}');
 export async function openEditor({ enginePort = 3344, hostPort = 3399, headless = true } = {}) {
   const engine = `http://127.0.0.1:${enginePort}`;
   const server = await serveDist(enginePort);
-  const browser = await chromium.launch({ headless, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] });
+  const browser = await chromium.launch({ headless, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] }).catch((error) => {
+    server.close();
+    throw error;
+  });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   // Keep upstream URLs in the native editor, but resolve assets from the pinned checkout.
   await ctx.route((url) => url.origin !== engine, async (route) => {
@@ -66,12 +69,18 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
     page.on('pageerror', (e) => problems.push(`[pageerror] ${String(e).slice(0, 300)}`));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(`[console.error] ${m.text().slice(0, 300)}`); });
     await page.route(`http://127.0.0.1:${hostPort}/**`, (r) => r.fulfill({ contentType: 'text/html', body: HOST_PAGE(engine) }));
-    await page.goto(`http://127.0.0.1:${hostPort}/`);
+    await page.goto(`http://127.0.0.1:${hostPort}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.log.includes('ready'), null, { timeout: 60000 });
     api.page = page;
     api.frame = page.frames().find((f) => f.url().startsWith(engine));
   };
-  await openPage();
+  try {
+    await openPage();
+  } catch (error) {
+    await browser.close().catch(() => {});
+    server.close();
+    throw error;
+  }
   Object.assign(api, {
     async fresh() {
       const old = api.page;
@@ -90,10 +99,10 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
       await api.page.evaluate((id) => window.send({ type: 'request-source', requestId: id }), id);
       return r;
     },
-    async exportGlb() {
+    async exportGlb(profile) {
       const id = 'glb' + Math.random();
       const r = api.page.evaluate((id) => window.wait((m) => (m.type === 'glb' || m.type === 'error') && m.requestId === id, 240000), id);
-      await api.page.evaluate((id) => window.send({ type: 'export-glb', requestId: id }), id);
+      await api.page.evaluate(({ id, profile }) => window.send({ type: 'export-glb', requestId: id, profile }), { id, profile });
       const m = await r;
       if (m.type === 'error') throw new Error(`export failed: ${m.code} ${m.message}`);
       return m;

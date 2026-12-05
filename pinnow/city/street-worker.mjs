@@ -35,8 +35,16 @@ export function skipReason(tags) {
 // Failures a fresh browser may not repeat. Anything else is a verdict on the street itself.
 const TRANSIENT = new Set(['timeout', 'error']);
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
-const withTimeout = (p, ms, what) =>
-  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(`${what} timed out after ${ms} ms`), { code: 'timeout' })), ms))]);
+async function withTimeout(promise, ms, what) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Object.assign(new Error(`${what} timed out after ${ms} ms`), { code: 'timeout' })), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Horizontal GLB bounds must sit inside the way's bbox grown by half the street width (+ curb/ground margin). */
 export function boundsFitWay(bounds, localLine, widthM, slackM = 2) {
@@ -92,7 +100,7 @@ export async function runStreets({ osm, origin, wayIds = null, limits = {}, log 
       await ed.init(doc);
       await ed.page.waitForTimeout(1500); // generated children (segments, clones) settle after `loaded`
       const src = await ed.source();
-      const g = await ed.exportGlb();
+      const g = await ed.exportGlb('premium');
       return { src, g };
     })(), lim.perWayTimeoutMs, `way ${way.id}`);
     const rawGlb = Buffer.from(result.g.glbBase64, 'base64');

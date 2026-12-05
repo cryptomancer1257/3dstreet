@@ -87,8 +87,10 @@ function parseHostMessage(data) {
       return data;
     }
     case 'request-source':
-    case 'export-glb':
       return typeof data.requestId === 'string' ? data : null;
+    case 'export-glb':
+      return typeof data.requestId === 'string' &&
+        (data.profile === undefined || data.profile === 'premium') ? data : null;
     default:
       return null;
   }
@@ -198,12 +200,13 @@ export function startPinnowEmbed() {
       STREET.utils.emitNewScene({ skipFlyIn: true });
     });
 
-  const exportGlb = async (requestId) => {
+  const exportGlb = async (requestId, profile) => {
     if (entityCount() === 0) {
       return fail('export_empty', 'There is nothing to export.', requestId);
     }
     try {
-      const result = await generateGlbBlob(true);
+      const premium = profile === 'premium';
+      const result = await generateGlbBlob(!premium, { premium });
       if (result.uvTransformSkipped) {
         return fail(
           'export_failed',
@@ -293,7 +296,7 @@ export function startPinnowEmbed() {
       }
       return;
     }
-    if (message.type === 'export-glb') await exportGlb(message.requestId);
+    if (message.type === 'export-glb') await exportGlb(message.requestId, message.profile);
   });
 
   document.body.classList.add('pinnow-embed');
