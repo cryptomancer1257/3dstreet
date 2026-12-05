@@ -100,21 +100,26 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
       await old.close({ runBeforeUnload: false }).catch(() => {});
     },
     async init(scene, extra = {}) {
-      const loaded = api.page.evaluate(() => window.wait((m) => m.type === 'loaded'));
-      await api.page.evaluate((m) => window.send(m), { type: 'init', scene, readOnly: false, projectId: 'harness', geo: null, ...extra });
+      const [loaded] = await Promise.all([
+        api.page.evaluate(() => window.wait((m) => m.type === 'loaded')),
+        api.page.evaluate((m) => window.send(m), { type: 'init', scene, readOnly: false, projectId: 'harness', geo: null, ...extra })
+      ]);
       return loaded;
     },
     async source() {
       const id = 'src' + Math.random();
-      const r = api.page.evaluate((id) => window.wait((m) => m.type === 'source' && m.requestId === id), id);
-      await api.page.evaluate((id) => window.send({ type: 'request-source', requestId: id }), id);
+      const [r] = await Promise.all([
+        api.page.evaluate((id) => window.wait((m) => m.type === 'source' && m.requestId === id), id),
+        api.page.evaluate((id) => window.send({ type: 'request-source', requestId: id }), id)
+      ]);
       return r;
     },
     async exportGlb(profile) {
       const id = 'glb' + Math.random();
-      const r = api.page.evaluate((id) => window.wait((m) => (m.type === 'glb' || m.type === 'error') && m.requestId === id, 240000), id);
-      await api.page.evaluate(({ id, profile }) => window.send({ type: 'export-glb', requestId: id, profile }), { id, profile });
-      const m = await r;
+      const [m] = await Promise.all([
+        api.page.evaluate((id) => window.wait((m) => (m.type === 'glb' || m.type === 'error') && m.requestId === id, 240000), id),
+        api.page.evaluate(({ id, profile }) => window.send({ type: 'export-glb', requestId: id, profile }), { id, profile })
+      ]);
       if (m.type === 'error') throw new Error(`export failed: ${m.code} ${m.message}`);
       return m;
     },
