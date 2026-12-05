@@ -64,7 +64,7 @@ export function boundsFitWay(bounds, localLine, widthM, slackM = 2) {
  * @param {{osm: string, origin: {lat:number, lon:number}, wayIds?: string[], limits?: object, log?: Function, openEditor?: Function}} input
  * @returns {Promise<{streets: Array, skipped: Array, failed: Array, stats: object}>}
  */
-export async function runStreets({ osm, origin, wayIds = null, limits = {}, log = () => {}, open = openEditor, onStreet = null }) {
+export async function runStreets({ osm, origin, wayIds = null, limits = {}, log = () => {}, open = openEditor, onStreet = null, signal }) {
   const lim = { ...DEFAULT_LIMITS, ...limits };
   if (Buffer.byteLength(osm) > lim.maxOsmBytes) throw Object.assign(new Error('osm too large'), { code: 'input_too_large' });
   const all = parseOsmWays(osm).filter((w) => !wayIds || wayIds.includes(w.id));
@@ -89,20 +89,21 @@ export async function runStreets({ osm, origin, wayIds = null, limits = {}, log 
   const close = async () => { if (ed) { try { await ed.close(); } catch { /* already gone */ } ed = null; } };
   const ensure = async () => {
     if (ed && sinceOpen >= lim.recycleEvery) await close();
-    if (!ed) { ed = await open(); sinceOpen = 0; browserStarts++; } else await ed.fresh();
+    if (!ed) { ed = await open({ signal }); sinceOpen = 0; browserStarts++; } else await ed.fresh();
   };
 
   const convertWay = async (way, adapt, started) => {
-    await withTimeout(ensure(), lim.perWayTimeoutMs, 'browser start');
-    sinceOpen++;
-    const doc = sceneDocument(adapt.entities, adapt.street.name);
     const result = await withTimeout((async () => {
+      await ensure();
+      signal?.throwIfAborted();
+      sinceOpen++;
+      const doc = sceneDocument(adapt.entities, adapt.street.name);
       await ed.init(doc);
       await ed.page.waitForTimeout(1500); // generated children (segments, clones) settle after `loaded`
       const src = await ed.source();
       const g = await ed.exportGlb('premium');
       return { src, g };
-    })(), lim.perWayTimeoutMs, `way ${way.id}`);
+    })(), Math.min(lim.perWayTimeoutMs, Math.max(1, lim.maxRunMs - (Date.now() - t0))), `way ${way.id}`);
     const rawGlb = Buffer.from(result.g.glbBase64, 'base64');
     const glb = (await optimizeGlb(rawGlb)).glb;
     if (glb.length > lim.maxGlbBytes) throw Object.assign(new Error(`glb ${glb.length} bytes over limit`), { code: 'glb_too_large' });
@@ -125,6 +126,7 @@ export async function runStreets({ osm, origin, wayIds = null, limits = {}, log 
 
   try {
     for (const { way, adapt } of todo) {
+      signal?.throwIfAborted();
       if (Date.now() - t0 > lim.maxRunMs) { failed.push({ wayId: way.id, reason: 'run-budget-exhausted' }); continue; }
       const started = Date.now();
       // A browser that stalls (a busy machine, a crashed tab) is a transient failure: the way is tried once more in a fresh
@@ -142,6 +144,7 @@ export async function runStreets({ osm, origin, wayIds = null, limits = {}, log 
           break;
         } catch (e) {
           await close(); // a failed or hung page is never reused
+          signal?.throwIfAborted();
           if (attempts < lim.maxAttempts && TRANSIENT.has(e.code || 'error') && Date.now() - t0 < lim.maxRunMs) continue;
           failed.push({ wayId: way.id, reason: e.code || 'error', message: String(e.message).slice(0, 200), attempts });
           log({ wayId: way.id, ok: false, reason: e.code || 'error', message: String(e.message).slice(0, 160), ms: Date.now() - started, attempts });

@@ -49,10 +49,13 @@ export function createServer(run = runStreets) {
     if (req.method === 'GET' && req.url === '/healthz') return send(res, 200, { ok: true, busy });
     if (req.method !== 'POST' || req.url !== '/streets') return send(res, 404, { code: 'not_found' });
     if (!authorised(req)) return send(res, 401, { code: 'unauthorised' });
-    if (busy) return send(res, 429, { code: 'busy', error: 'a run is already in progress' });
+    if (busy) {
+      req.resume();
+      return send(res, 429, { code: 'busy', error: 'a run is already in progress' });
+    }
     busy = true;
-    const aborted = { v: false };
-    res.on('close', () => { if (!res.writableEnded) aborted.v = true; });
+    const runAbort = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) runAbort.abort(); });
     try {
       let input;
       try { input = JSON.parse(await readBody(req)); } catch (e) { return send(res, e.status || 400, { code: e.code || 'bad_request', error: String(e.message) }); }
@@ -61,12 +64,18 @@ export function createServer(run = runStreets) {
       if (wayIds !== null && !(Array.isArray(wayIds) && wayIds.every((w) => /^\d+$/.test(String(w))))) return send(res, 400, { code: 'bad_request', error: 'wayIds must be numeric ids' });
 
       res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
-      const line = (o) => new Promise((ok) => { if (aborted.v) return ok(); res.write(JSON.stringify(o) + '\n', ok); });
+      res.flushHeaders();
+      const line = (o) => new Promise((ok) => {
+        if (runAbort.signal.aborted) return ok();
+        const finish = () => { res.off('close', finish); ok(); };
+        res.once('close', finish);
+        res.write(JSON.stringify(o) + '\n', finish);
+      });
       try {
         const out = await run({
-          osm, origin, wayIds: wayIds && wayIds.map(String), limits: { ...clampLimits(input.limits), ...(aborted.v ? { maxRunMs: 1 } : {}) },
+          osm, origin, wayIds: wayIds && wayIds.map(String), limits: clampLimits(input.limits), signal: runAbort.signal,
           onStreet: async (s) => {
-            if (aborted.v) throw Object.assign(new Error('client went away'), { code: 'client_gone' });
+            runAbort.signal.throwIfAborted();
             await line({ type: 'street', ...s });
           }
         });

@@ -41,13 +41,25 @@ window.send=(m)=>f.contentWindow.postMessage({channel:CH,v:V,...m},'${engine}');
 </script>`;
 
 /** Opens the editor inside a host page whose origin is on the build's PINNOW_PARENT_ORIGINS. */
-export async function openEditor({ enginePort = 3344, hostPort = 3399, headless = true } = {}) {
+export async function openEditor({ enginePort = 3344, hostPort = 3399, headless = true, signal } = {}) {
+  signal?.throwIfAborted();
   const engine = `http://127.0.0.1:${enginePort}`;
   const server = await serveDist(enginePort);
   const browser = await chromium.launch({ headless, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'] }).catch((error) => {
     server.close();
     throw error;
   });
+  const close = async () => {
+    signal?.removeEventListener('abort', abortBrowser);
+    server.close();
+    await browser.close().catch(() => {});
+  };
+  const abortBrowser = () => void close();
+  signal?.addEventListener('abort', abortBrowser, { once: true });
+  if (signal?.aborted) {
+    await close();
+    signal.throwIfAborted();
+  }
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, serviceWorkers: 'block' });
   // Keep upstream URLs in the native editor, but resolve assets from the pinned checkout.
   await ctx.route((url) => url.origin !== engine, async (route) => {
@@ -77,8 +89,7 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
   try {
     await openPage();
   } catch (error) {
-    await browser.close().catch(() => {});
-    server.close();
+    await close();
     throw error;
   }
   Object.assign(api, {
@@ -107,7 +118,7 @@ export async function openEditor({ enginePort = 3344, hostPort = 3399, headless 
       if (m.type === 'error') throw new Error(`export failed: ${m.code} ${m.message}`);
       return m;
     },
-    async close() { await browser.close(); server.close(); }
+    close
   });
   return api;
 }
