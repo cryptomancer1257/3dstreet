@@ -76,7 +76,8 @@ const isRefusal = (e) => e?.code === 'too_many_ways' || e?.code === 'input_too_l
 
 export function createServer(run = runStreets) {
   return http.createServer(async (req, res) => {
-    if (req.method === 'GET' && req.url === '/healthz') return send(res, 200, { ok: true, busy });
+    // /ready is the same probe under a name Cloud Run's frontend does not swallow (it answers paths ending in "z" itself).
+    if (req.method === 'GET' && (req.url === '/healthz' || req.url === '/ready')) return send(res, 200, { ok: true, busy });
     if (req.method === 'GET' && req.url === '/statusz') return authorised(req) ? send(res, 200, statusz()) : send(res, 401, { code: 'unauthorised' });
     if (req.method !== 'POST' || req.url !== '/streets') return send(res, 404, { code: 'not_found' });
     if (!authorised(req)) return send(res, 401, { code: 'unauthorised' });
