@@ -18,6 +18,7 @@ import Events from './Events';
 import { generateGlbBlob } from './exportUtils';
 import useStore from '@/store.js';
 import { createManagedStreetFromStreetObject } from '../components/elements/AddLayerPanel/createLayerFunctions.js';
+import '../style/pinnowPhone.scss';
 import { stroad60ftROW } from '../components/elements/AddLayerPanel/defaultStreets.js';
 
 const CHANNEL = 'pinnow.street';
@@ -122,6 +123,28 @@ function readGeo() {
 }
 
 const NEW_SCENE_TIMEOUT_MS = 5000;
+
+/**
+ * The two side panels are 370 px each, so on a phone they cover the whole street.
+ * There the street shows alone and tapping a part of it opens its properties as a
+ * bottom sheet (pinnowPhone.scss); the toolbar's panel button still toggles it.
+ */
+function startPhoneLayout() {
+  if (!window.matchMedia('(max-width: 767px)').matches) return;
+  const show = (visible) => useStore.getState().setPanelsVisible(visible);
+  show(false);
+  // Loading a street selects it too; only a tap on the street opens the sheet.
+  let touchedAt = 0;
+  document.addEventListener(
+    'pointerdown',
+    () => (touchedAt = Date.now()),
+    true
+  );
+  Events.on('entityselect', (entity) => {
+    if (!entity || entity.isScene) show(false);
+    else if (Date.now() - touchedAt < 1500) show(true);
+  });
+}
 
 export function startPinnowEmbed() {
   const origin = parentOrigin();
@@ -300,6 +323,7 @@ export function startPinnowEmbed() {
   });
 
   document.body.classList.add('pinnow-embed');
+  startPhoneLayout();
   const announce = () => post({ type: 'ready', engineVersion: ENGINE_VERSION });
   const scene = document.querySelector('a-scene');
   if (scene.hasLoaded && window.STREET?.utils?.createElementsFromJSON) {

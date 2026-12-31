@@ -1,0 +1,21 @@
+// PINNOW embed on a phone: see startPhoneLayout in lib/pinnowEmbed.js.
+@media (max-width: 767px) {
+  body.pinnow-embed {
+    #inspectorContainer .scenegraph-panel {
+      // SceneGraph sets display inline.
+      display: none !important;
+    }
+
+    #rightPanel {
+      top: auto;
+      bottom: 0;
+      left: 0;
+      width: 100%;
+      height: 60%;
+      border-radius: 16px 16px 0 0;
+      overflow: hidden;
+      // Over the floating action bar while it is open.
+      z-index: 20;
+    }
+  }
+}
